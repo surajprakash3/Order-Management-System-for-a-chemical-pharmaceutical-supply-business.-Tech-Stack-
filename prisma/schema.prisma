@@ -1,0 +1,132 @@
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum BaseUnit {
+  g
+  mL
+  item
+}
+
+enum TransactionType {
+  IN
+  OUT
+  ADJUSTMENT
+}
+
+enum OrderStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+enum QuotationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CONVERTED_TO_ORDER
+}
+
+model User {
+  id            String      @id @default(auto()) @map("_id") @db.ObjectId
+  name          String?
+  email         String      @unique
+  password      String      // Hashed password
+  role          Role        @default(USER)
+  image         String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  orders        Order[]
+  quotations    Quotation[]
+  transactions  InventoryTransaction[]
+}
+
+model Product {
+  id           String                 @id @default(auto()) @map("_id") @db.ObjectId
+  name         String
+  sku          String                 @unique
+  description  String?
+  category     String
+  baseUnit     BaseUnit
+  stockQuantity Float
+  basePrice    Float
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+  
+  orderItems   OrderItem[]
+  quoteItems   QuotationItem[]
+  transactions InventoryTransaction[]
+}
+
+model InventoryTransaction {
+  id             String          @id @default(auto()) @map("_id") @db.ObjectId
+  productId      String          @db.ObjectId
+  product        Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  changeQuantity Float           // Positive for IN, Negative for OUT/ADJUSTMENT
+  type           TransactionType
+  notes          String?
+  userId         String?         @db.ObjectId
+  user           User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt      DateTime        @default(now())
+}
+
+model Order {
+  id          String      @id @default(auto()) @map("_id") @db.ObjectId
+  orderNumber String      @unique
+  userId      String      @db.ObjectId
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status      OrderStatus @default(PENDING)
+  totalAmount Float
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  items       OrderItem[]
+}
+
+model OrderItem {
+  id               String   @id @default(auto()) @map("_id") @db.ObjectId
+  orderId          String   @db.ObjectId
+  order            Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId        String   @db.ObjectId
+  product          Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity         Float    // Quantity in base unit
+  selectedUnit     String   // E.g., 'kg', 'g', 'L', 'mL', 'item'
+  selectedQuantity Float    // Quantity entered by user in selectedUnit
+  pricePerUnit     Float    // Base price per base unit at the time of purchase
+  totalPrice       Float
+}
+
+model Quotation {
+  id              String          @id @default(auto()) @map("_id") @db.ObjectId
+  quotationNumber String          @unique
+  userId          String          @db.ObjectId
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status          QuotationStatus @default(PENDING)
+  totalAmount     Float
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  items           QuotationItem[]
+}
+
+model QuotationItem {
+  id               String    @id @default(auto()) @map("_id") @db.ObjectId
+  quotationId      String    @db.ObjectId
+  quotation        Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  productId        String    @db.ObjectId
+  product          Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity         Float     // Quantity in base unit
+  selectedUnit     String
+  selectedQuantity Float     // Quantity entered by user in selectedUnit
+  pricePerUnit     Float     // Base price per base unit at the time of quotation
+  totalPrice       Float
+}
