@@ -18,69 +18,92 @@ import { formatQuantity } from "@/lib/units";
 export const revalidate = 0; // Disable static caching so dashboard is always live
 
 export default async function AdminDashboardPage() {
-  // 1. Fetch KPI Statistics
-  const totalOrdersCount = await db.order.count();
-  
-  const pendingQuotationsCount = await db.quotation.count({
-    where: { status: "PENDING" },
-  });
-
-  const approvedOrders = await db.order.findMany({
-    where: { status: { in: ["APPROVED", "COMPLETED"] } },
-    select: { totalAmount: true },
-  });
-  
-  const totalRevenue = approvedOrders.reduce(
-    (sum, order) => sum + Number(order.totalAmount), 
-    0
-  );
-
-  const products = await db.product.findMany();
-  
-  // Low stock check: weight < 10000g (10kg), volume < 10000mL (10L), count < 100 items
-  const lowStockProducts = products.filter((p) => {
-    const stock = Number(p.stockQuantity);
-    if (p.baseUnit === "g" && stock < 10000) return true;
-    if (p.baseUnit === "mL" && stock < 10000) return true;
-    if (p.baseUnit === "item" && stock < 100) return true;
-    return false;
-  });
-
-  const lowStockCount = lowStockProducts.length;
-
-  // 2. Fetch data for Status Distribution Pie Chart
-  const pendingOrders = await db.order.count({ where: { status: "PENDING" } });
-  const approvedOrdersCount = await db.order.count({ where: { status: "APPROVED" } });
-  const rejectedOrders = await db.order.count({ where: { status: "REJECTED" } });
-  const completedOrders = await db.order.count({ where: { status: "COMPLETED" } });
-
-  const orderStatusData = [
-    { name: "Pending", value: pendingOrders },
-    { name: "Approved", value: approvedOrdersCount },
-    { name: "Rejected", value: rejectedOrders },
-    { name: "Completed", value: completedOrders },
+  // Default/fallback values
+  let totalOrdersCount = 0;
+  let pendingQuotationsCount = 0;
+  let totalRevenue = 0;
+  let products: any[] = [];
+  let lowStockProducts: any[] = [];
+  let lowStockCount = 0;
+  let orderStatusData = [
+    { name: "Pending", value: 0 },
+    { name: "Approved", value: 0 },
+    { name: "Rejected", value: 0 },
+    { name: "Completed", value: 0 },
   ];
+  let stockLevelData: any[] = [];
+  let recentOrders: any[] = [];
+  let dbUnavailable = false;
 
-  // 3. Fetch data for Stock Level Bar Chart
-  const stockLevelData = products.map((p) => ({
-    name: p.name.split(" ")[0], // Use short name
-    stock: Number(p.stockQuantity),
-    unit: p.baseUnit,
-  }));
+  try {
+    // 1. Fetch KPI Statistics
+    totalOrdersCount = await db.order.count();
 
-  // 4. Fetch 5 Recent Orders
-  const recentOrders = await db.order.findMany({
-    take: 5,
-    orderBy: { createdAt: "desc" },
-    include: {
-      user: {
-        select: {
-          name: true,
-          email: true,
+    pendingQuotationsCount = await db.quotation.count({
+      where: { status: "PENDING" },
+    });
+
+    const approvedOrders = await db.order.findMany({
+      where: { status: { in: ["APPROVED", "COMPLETED"] } },
+      select: { totalAmount: true },
+    });
+
+    totalRevenue = approvedOrders.reduce(
+      (sum, order) => sum + Number(order.totalAmount),
+      0
+    );
+
+    products = await db.product.findMany();
+
+    // Low stock check: weight < 10000g (10kg), volume < 10000mL (10L), count < 100 items
+    lowStockProducts = products.filter((p) => {
+      const stock = Number(p.stockQuantity);
+      if (p.baseUnit === "g" && stock < 10000) return true;
+      if (p.baseUnit === "mL" && stock < 10000) return true;
+      if (p.baseUnit === "item" && stock < 100) return true;
+      return false;
+    });
+
+    lowStockCount = lowStockProducts.length;
+
+    // 2. Fetch data for Status Distribution Pie Chart
+    const pendingOrders = await db.order.count({ where: { status: "PENDING" } });
+    const approvedOrdersCount = await db.order.count({ where: { status: "APPROVED" } });
+    const rejectedOrders = await db.order.count({ where: { status: "REJECTED" } });
+    const completedOrders = await db.order.count({ where: { status: "COMPLETED" } });
+
+    orderStatusData = [
+      { name: "Pending", value: pendingOrders },
+      { name: "Approved", value: approvedOrdersCount },
+      { name: "Rejected", value: rejectedOrders },
+      { name: "Completed", value: completedOrders },
+    ];
+
+    // 3. Fetch data for Stock Level Bar Chart
+    stockLevelData = products.map((p) => ({
+      name: p.name.split(" ")[0], // Use short name
+      stock: Number(p.stockQuantity),
+      unit: p.baseUnit,
+    }));
+
+    // 4. Fetch 5 Recent Orders
+    recentOrders = await db.order.findMany({
+      take: 5,
+      orderBy: { createdAt: "desc" },
+      include: {
+        user: {
+          select: {
+            name: true,
+            email: true,
+          },
         },
       },
-    },
-  });
+    });
+  } catch (err) {
+    dbUnavailable = true;
+    console.error("[admin/dashboard] Database unavailable, falling back to safe defaults:", err);
+    // keep fallback values (zeros / empty arrays)
+  }
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -99,6 +122,12 @@ export default async function AdminDashboardPage() {
 
   return (
     <div className="space-y-6">
+      {dbUnavailable && (
+        <div className="p-3 rounded-lg bg-rose-900/40 border border-rose-700 text-rose-200">
+          <strong className="font-semibold">Database unreachable:</strong>
+          <span className="ml-2 text-sm">Showing fallback values. Check your database connection and network/DNS settings.</span>
+        </div>
+      )}
       {/* Title & Metadata */}
       <div>
         <h1 className="text-3xl font-extrabold tracking-tight text-white">System Operations</h1>

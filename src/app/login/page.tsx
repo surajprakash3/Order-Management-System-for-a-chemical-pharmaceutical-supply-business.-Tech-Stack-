@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useActionState, useState } from "react";
+import React, { useActionState, useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { authenticate } from "@/lib/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,13 +10,31 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Lock, Mail, Shield, User, Loader2, Beaker } from "lucide-react";
 
 export default function LoginPage() {
-  const [errorMessage, dispatch, isPending] = useActionState(authenticate, undefined);
+  const router = useRouter();
+  const [state, dispatch, isPending] = useActionState(authenticate, undefined);
   const [emailInput, setEmailInput] = useState("");
   const [passwordInput, setPasswordInput] = useState("");
 
-  const fillCredentials = (email: string, pass: string) => {
+  // When the server action returns "OK", the session cookie is already set.
+  // Navigate client-side — router.push triggers middleware which redirects
+  // to the correct dashboard based on role.
+  useEffect(() => {
+    if (state === "OK") {
+      router.push("/");
+    }
+  }, [state, router]);
+
+  // Only show error messages, not the "OK" success sentinel
+  const errorMessage = state && state !== "OK" ? state : undefined;
+
+  // One-click sign-in: build FormData manually and call dispatch directly.
+  const quickSignIn = (email: string, pass: string) => {
     setEmailInput(email);
     setPasswordInput(pass);
+    const fd = new FormData();
+    fd.append("email", email);
+    fd.append("password", pass);
+    dispatch(fd);
   };
 
   return (
@@ -33,7 +52,7 @@ export default function LoginPage() {
             PharmaFlow OS
           </h1>
           <p className="text-sm text-slate-400">
-            Chemical & Pharmaceutical Supply Chain Console
+            Chemical &amp; Pharmaceutical Supply Chain Console
           </p>
         </div>
 
@@ -63,9 +82,7 @@ export default function LoginPage() {
                 </div>
               </div>
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="password" className="text-slate-300">Password</Label>
-                </div>
+                <Label htmlFor="password" className="text-slate-300">Password</Label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-3 h-4 w-4 text-slate-500" />
                   <Input
@@ -90,10 +107,10 @@ export default function LoginPage() {
             <CardFooter className="flex flex-col gap-4">
               <Button
                 type="submit"
-                disabled={isPending}
+                disabled={isPending || state === "OK"}
                 className="w-full bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-600 hover:to-blue-700 text-white font-semibold transition-all duration-200"
               >
-                {isPending ? (
+                {isPending || state === "OK" ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Authenticating...
                   </>
@@ -107,16 +124,17 @@ export default function LoginPage() {
                   <span className="w-full border-t border-slate-800" />
                 </div>
                 <div className="relative flex justify-center text-xs uppercase">
-                  <span className="bg-slate-900 px-2 text-slate-500">Quick Sandbox access</span>
+                  <span className="bg-slate-900 px-2 text-slate-500">Quick Sandbox Access</span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 w-full">
+              <div className="grid grid-cols-3 gap-2 w-full">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => fillCredentials("admin@company.com", "AdminPass123!")}
+                  disabled={isPending || state === "OK"}
+                  onClick={() => quickSignIn("admin@company.com", "AdminPass123!")}
                   className="border-slate-800 bg-slate-950/40 text-slate-300 hover:bg-slate-800/60 hover:text-white text-xs gap-1"
                 >
                   <Shield className="w-3.5 h-3.5 text-cyan-400" />
@@ -126,11 +144,23 @@ export default function LoginPage() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => fillCredentials("seller@company.com", "SellerPass123!")}
+                  disabled={isPending || state === "OK"}
+                  onClick={() => quickSignIn("seller@company.com", "SellerPass123!")}
                   className="border-slate-800 bg-slate-950/40 text-slate-300 hover:bg-slate-800/60 hover:text-white text-xs gap-1"
                 >
                   <User className="w-3.5 h-3.5 text-violet-400" />
                   As Seller
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isPending || state === "OK"}
+                  onClick={() => quickSignIn("surajprak101@gmail.com", "suraj@123")}
+                  className="border-slate-800 bg-slate-950/40 text-slate-300 hover:bg-slate-800/60 hover:text-white text-xs gap-1"
+                >
+                  <Shield className="w-3.5 h-3.5 text-emerald-400" />
+                  As Suraj
                 </Button>
               </div>
             </CardFooter>
